@@ -180,7 +180,7 @@ internal sealed class InputRouter
             _ => ny - (rh - 1)
         };
 
-        if (over > 0)
+        if (over > 0 && !GameInputActive())
         {
             // so volta depois de empurrar ~40px de proposito: arrasto que
             // raspa na borda nao corta mais
@@ -198,7 +198,18 @@ internal sealed class InputRouter
 
         _vx = Math.Clamp(nx, 0, rw - 1);
         _vy = Math.Clamp(ny, 0, rh - 1);
-        _link.Send(Proto.PointerMsg(_vx, _vy));
+        // delta relativo sem clamp (camera de jogos com pointer lock) + posicao
+        // absoluta (cursor exato quando nao ha lock)
+        _link.Send(Proto.PointerRelMsg((int)Math.Round(dx * _cfg.Speed), (int)Math.Round(dy * _cfg.Speed), _vx, _vy));
+    }
+
+    // Tecla (nao modificadora) pressionada: provavelmente jogo; nao volta ao
+    // Windows pela borda enquanto a camera gira.
+    private bool GameInputActive()
+    {
+        foreach (var c in _keysDown)
+            if (c is not (42 or 54 or 29 or 97 or 56 or 100 or 125 or 126)) return true;
+        return false;
     }
 
     private bool SendButton(byte btn, bool down)

@@ -13,6 +13,7 @@ Requisitos (uma vez):
 Protocolo: [u8 tipo][u32 tamanho LE][payload]
   1 Hello JSON | 2 HelloAck JSON | 3 Pointer i32,i32 | 4 Button u8,u8
   5 Wheel i32,i32 | 6 Key u16,u8 | 7 Leave | 8 Heartbeat | 9 Clipboard UTF-8
+  12 PointerRel i32 dx,dy,x,y (delta relativo + posicao absoluta)
 """
 import fcntl
 import hashlib
@@ -131,6 +132,23 @@ class Mouse(UinputDevice):
             self.emit(EV_REL, REL_HWHEEL, int(round(dx / 120.0)) or (1 if dx > 0 else -1))
         if dy:
             self.emit(EV_REL, REL_WHEEL, int(round(dy / 120.0)) or (1 if dy > 0 else -1))
+        self.syn()
+
+
+class RelMouse(UinputDevice):
+    """Mouse relativo. Jogos no navegador (pointer lock) leem so movimento
+    relativo; o tablet absoluto nao gera isso. O BTN_LEFT existe apenas para o
+    libinput classificar o dispositivo como ponteiro (nunca e emitido)."""
+
+    def __init__(self):
+        super().__init__("DeskLink Virtual Mouse", keys=(BTN_LEFT,),
+                         rels=(REL_X, REL_Y))
+
+    def move_rel(self, dx, dy):
+        if dx:
+            self.emit(EV_REL, REL_X, dx)
+        if dy:
+            self.emit(EV_REL, REL_Y, dy)
         self.syn()
 
 
@@ -290,6 +308,7 @@ class Daemon:
         # voltar: com eles sempre presentes, jogos via Wine enumeram um teclado
         # extra e o teclado fisico "buga" ao segurar tecla.
         self.mouse = None
+        self.rel = None
         self.keyboard = None
         log("tela %dx%d; uinput sera criado ao entrar no Linux" % (self.remote_w, self.remote_h))
 
@@ -300,6 +319,7 @@ class Daemon:
     def ensure_devices(self):
         if self.mouse is None:
             self.mouse = Mouse()
+            self.rel = RelMouse()
             self.keyboard = Keyboard()
             log("uinput: dispositivos criados")
 
@@ -307,6 +327,9 @@ class Daemon:
         if self.mouse is not None:
             self.mouse.close()
             self.mouse = None
+        if self.rel is not None:
+            self.rel.close()
+            self.rel = None
         if self.keyboard is not None:
             self.keyboard.close()
             self.keyboard = None
@@ -316,6 +339,16 @@ class Daemon:
     def move(self, x, y):
         self.ensure_devices()
         self.active = True
+        self.mouse.move_abs(x, y, self.remote_w, self.remote_h)
+
+    def move_rel(self, dx, dy, x, y):
+        # Sempre manda o delta relativo (camera de jogos com pointer lock) e
+        # depois crava a posicao absoluta. Sem lock, o absoluto corrige a
+        # aceleracao e o cursor termina exato; com lock, o cursor esta preso e
+        # so o delta chega ao jogo.
+        self.ensure_devices()
+        self.active = True
+        self.rel.move_rel(dx, dy)
         self.mouse.move_abs(x, y, self.remote_w, self.remote_h)
 
     def button(self, btn, down):
@@ -371,6 +404,9 @@ class Daemon:
         elif msg_type == 3:
             x, y = struct.unpack("<ii", payload)
             self.move(max(0, min(self.remote_w - 1, x)), max(0, min(self.remote_h - 1, y)))
+        elif msg_type == 12:
+            dx, dy, x, y = struct.unpack("<iiii", payload)
+            self.move_rel(dx, dy, max(0, min(self.remote_w - 1, x)), max(0, min(self.remote_h - 1, y)))
         elif msg_type == 4:
             btn, down = struct.unpack("<BB", payload)
             self.button(btn, bool(down))

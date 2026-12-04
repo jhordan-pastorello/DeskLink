@@ -5,7 +5,7 @@ namespace DeskLink;
 
 internal static class Proto
 {
-    public const byte Hello = 1, HelloAck = 2, Pointer = 3, Button = 4, Wheel = 5, Key = 6, Leave = 7, Heartbeat = 8, Clipboard = 9, ClipboardImage = 10, PullClipboard = 11;
+    public const byte Hello = 1, HelloAck = 2, Pointer = 3, Button = 4, Wheel = 5, Key = 6, Leave = 7, Heartbeat = 8, Clipboard = 9, ClipboardImage = 10, PullClipboard = 11, PointerRel = 12;
 
     private static byte[] Frame(byte type, int len)
     {
@@ -20,6 +20,16 @@ internal static class Proto
         var b = Frame(Pointer, 8);
         BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(5), x);
         BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(9), y);
+        return b;
+    }
+
+    public static byte[] PointerRelMsg(int dx, int dy, int x, int y)
+    {
+        var b = Frame(PointerRel, 16);
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(5), dx);
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(9), dy);
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(13), x);
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(17), y);
         return b;
     }
 
